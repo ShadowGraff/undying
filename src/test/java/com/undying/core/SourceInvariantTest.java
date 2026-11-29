@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -237,5 +238,30 @@ class SourceInvariantTest {
         }
         assertTrue(bad.isEmpty(),
                 "payload must not depend on mod internals (portability across loaders): " + bad);
+    }
+
+    @Test
+    void rearmingMustNotRecaptureTheBaseline() throws IOException {
+        // Measured bug, 2026-11-29: the sentinel reported "guards 0/5" on every check (because
+        // mixin classes cannot be loaded with Class.forName), then re-armed every two seconds -
+        // and re-arming re-captured the baseline, so the frozen configuration was replaced by
+        // whatever the file said at that moment. That is precisely the move an attacker wants.
+        //
+        // Re-arming rebuilds state. It must never redefine what "protected" means.
+        java.nio.file.Path host = Path.of("src", "main", "java", "com", "undying", "core", "sentinel",
+                "ModSentinelHost.java");
+        assumeTrue(Files.isRegularFile(host), "host implementation not present");
+
+        // Comments are stripped before searching: the first version of this test failed because
+        // the fix's own comment reads "deliberately NOT ProtectionBaseline.capture()". Matching
+        // raw text would forbid explaining the rule, which is the wrong lesson.
+        java.util.List<String> offenders = new ArrayList<>();
+        for (String line : Files.readAllLines(host, StandardCharsets.UTF_8)) {
+            String t = line.strip();
+            if (t.startsWith("//") || t.startsWith("*") || t.startsWith("/*")) continue;
+            if (t.contains("ProtectionBaseline.capture()")) offenders.add(t);
+        }
+        assertFalse(!offenders.isEmpty(),
+                "requestRearm must not capture a new baseline; see D-044. Offending lines: " + offenders);
     }
 }

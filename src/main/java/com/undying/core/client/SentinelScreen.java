@@ -30,6 +30,9 @@ public class SentinelScreen extends Screen {
 
     private final Screen parent;
 
+    /** Set after a click so there is visible proof the click landed. */
+    private String lastAction = "";
+
     public SentinelScreen(Screen parent) {
         super(Component.translatable("undying.sentinel.title"));
         this.parent = parent;
@@ -58,8 +61,27 @@ public class SentinelScreen extends Screen {
     }
 
     private void addPreset(int cx, int y, String key, boolean verify, boolean detect, boolean rearm, boolean forensics) {
-        this.addRenderableWidget(Button.builder(Component.translatable(key), b -> apply(verify, detect, rearm, forensics))
+        // A tick in front of the active preset. Without it the buttons were all identical before
+        // and after a click, which the player reasonably read as "the buttons do nothing" - they
+        // did write the config, there was simply no way to see it.
+        boolean active = matches(verify, detect, rearm, forensics);
+        Component label = active
+                ? Component.literal("✔ ").append(Component.translatable(key))
+                : Component.translatable(key);
+
+        this.addRenderableWidget(Button.builder(label, b -> apply(verify, detect, rearm, forensics))
                 .bounds(cx - BTN_W / 2, y, BTN_W, ROW_H).build());
+    }
+
+    private static boolean matches(boolean verify, boolean detect, boolean rearm, boolean forensics) {
+        try {
+            return ModConfig.SENTINEL_VERIFY.get() == verify
+                    && ModConfig.SENTINEL_DETECT.get() == detect
+                    && ModConfig.SENTINEL_REARM.get() == rearm
+                    && ModConfig.SENTINEL_FORENSICS.get() == forensics;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private void apply(boolean verify, boolean detect, boolean rearm, boolean forensics) {
@@ -72,6 +94,7 @@ public class SentinelScreen extends Screen {
         } catch (Throwable t) {
             com.undying.core.ModLog.swallowed("SentinelScreen.apply", t);
         }
+        lastAction = Component.translatable("undying.sentinel.saved").getString();
         this.rebuildWidgets();
     }
 
@@ -113,6 +136,10 @@ public class SentinelScreen extends Screen {
                   + SentinelBridge.agentRetransformed() + " retransforms)"
                 : Component.translatable("undying.sentinel.agent_absent").getString();
         g.drawCenteredString(this.font, agent, this.width / 2, 54, SentinelBridge.agentPresent() ? 0x55FF55 : 0xAAAAAA);
+
+        if (!lastAction.isEmpty()) {
+            g.drawCenteredString(this.font, lastAction, this.width / 2, this.height - 56, 0x55FF55);
+        }
 
         g.drawCenteredString(this.font, Component.translatable("undying.sentinel.restart_hint"),
                 this.width / 2, this.height - 40, 0xFFAA00);

@@ -56,6 +56,13 @@ public class UndyingMod {
     public UndyingMod() {
         ModLoadingContext.get().registerConfig(Type.COMMON, ModConfig.SPEC);
 
+        // Forge's mod list shows a "Config" button only if the mod registers a factory for it.
+        // Without this, the button is greyed out and the twenty-seven switches look like they do
+        // not exist - the only way in was knowing that "O" opens something.
+        if (net.minecraftforge.fml.loading.FMLEnvironment.dist.isClient()) {
+            com.undying.core.client.ConfigScreenRegistration.register();
+        }
+
         // One instance wired to two buses: the Forge event bus + the mod event bus
         ModEvents events = new ModEvents();
         MinecraftForge.EVENT_BUS.register(events);

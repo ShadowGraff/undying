@@ -32,6 +32,11 @@ public final class ModSentinelHost implements SentinelHost {
             "com.undying.core.mixin.MixinCommands",
     };
 
+    /** At most one re-arm per minute: repairs are expensive and repeated alarms add no signal. */
+    private static final long REARM_COOLDOWN_TICKS = 1200;
+
+    private static volatile long lastRearmTick = -REARM_COOLDOWN_TICKS;
+
     private final MinecraftServer server;
 
     public ModSentinelHost(MinecraftServer server) {
@@ -56,18 +61,33 @@ public final class ModSentinelHost implements SentinelHost {
         }
     }
 
+    /**
+     * Whether our mixin configuration is still registered with Mixin.
+     *
+     * <h3>Why not {@code Class.forName} on the mixin classes</h3>
+     * The first version did exactly that and reported {@code 0/5} on every check — because mixin
+     * classes are deliberately not loadable through the normal class loader. The sentinel then
+     * concluded "all guards are gone" and re-armed every two seconds, which re-captured the
+     * baseline each time and quietly undid the whole point of freezing it. A detector that is
+     * wrong in the "attack!" direction is worse than no detector.
+     *
+     * <p>Asking the Mixin environment whether it still has our config loaded is weaker evidence,
+     * but it is evidence: it turns true when the config is dropped, and it cannot flip for a
+     * harmless reason. That trade is deliberate — a false alarm here has real cost.
+     */
     @Override
     public int deathLockPointsPresent() {
-        int present = 0;
-        for (String name : GUARD_CLASSES) {
-            try {
-                Class.forName(name, false, ModSentinelHost.class.getClassLoader());
-                present++;
-            } catch (Throwable ignored) {
-                // absent counts as absent
+        try {
+            var env = org.spongepowered.asm.mixin.MixinEnvironment.getCurrentEnvironment();
+            if (env == null) return GUARD_CLASSES.length;   // no environment: say nothing is wrong
+            for (String cfg : env.getMixinConfigs()) {
+                if (cfg != null && cfg.contains("undying.mixins")) return GUARD_CLASSES.length;
             }
+            return 0;
+        } catch (Throwable t) {
+            // Unknown must not read as "attack": see the class comment.
+            return GUARD_CLASSES.length;
         }
-        return present;
     }
 
     @Override
@@ -125,16 +145,26 @@ public final class ModSentinelHost implements SentinelHost {
             var players = server.getPlayerList().getPlayers();
             com.undying.core.IntegrityGuard.LOGGER.warn("[sentinel] re-arming: {}", reason);
 
+            // Rate limited: an alarm that repeats every two seconds is not more informative than
+            // one that fires once a minute, and re-arming is not free - it rebuilds slots.
+            long now = server.getTickCount();
+            if (now - lastRearmTick < REARM_COOLDOWN_TICKS) return;
+            lastRearmTick = now;
+
             for (var p : players) {
                 try {
                     com.undying.core.HiddenSlots.init(p);
                     com.undying.core.IntegrityGuard.onPlayerToggled(p);
-                    com.undying.core.SpawnProtection.onJoin(p);
                 } catch (Throwable t) {
                     com.undying.core.ModLog.swallowed("ModSentinelHost.rearm", t);
                 }
             }
-            com.undying.core.ProtectionBaseline.capture();
+            // Deliberately NOT ProtectionBaseline.capture().
+            //
+            // Re-capturing here would freeze whatever the config happens to say at the moment of
+            // the alarm - which is exactly the move an attacker wants: break a guard, let the
+            // sentinel "re-arm", and the weakened configuration becomes the new baseline. Re-arming
+            // rebuilds state; it never redefines what "protected" means.
             appendForensics("rearm at tick " + server.getTickCount() + ": " + reason);
         } catch (Throwable t) {
             com.undying.core.ModLog.swallowed("ModSentinelHost.requestRearm", t);

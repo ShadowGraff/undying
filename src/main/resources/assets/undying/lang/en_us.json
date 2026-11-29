@@ -172,5 +172,6 @@
   "undying.sentinel.agent_accept": "I understand, enable",
   "undying.sentinel.agent_decline": "Not now",
   "undying.sentinel.agent_arg_hint": "Add this to your launcher's JVM arguments (put undying-agent.jar at the path below):",
-  "undying.sentinel.agent_copy": "Copy argument"
+  "undying.sentinel.agent_copy": "Copy argument",
+  "undying.sentinel.saved": "Saved - takes effect after a client restart"
 }

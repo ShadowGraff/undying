@@ -26,6 +26,7 @@ public final class SentinelImpl implements ISentinel {
     private String lastNote = "ok";
     private long lastTick = -1L;
     private int lastPresent = -1;
+    private int streak;
     private boolean wroteForensics;
 
     @Override
@@ -37,6 +38,11 @@ public final class SentinelImpl implements ISentinel {
             int expected = host.expectedDeathLockPoints();
 
             if (present < expected) {
+                // Two consecutive bad readings before saying anything: one odd answer during a
+                // reload is not an attack, and crying wolf trains the player to ignore the only
+                // alarm this feature has.
+                streak++;
+                if (streak < 2) { lastPresent = present; return; }
                 violations++;
                 lastNote = "guards " + present + "/" + expected;
 
@@ -54,6 +60,7 @@ public final class SentinelImpl implements ISentinel {
             }
             if (lastPresent < 0 || lastPresent < expected) lastNote = "ok";
             lastPresent = present;
+            streak = 0;
         } catch (Throwable t) {
             // Never throw out of the tick: the bridge would disable us, and a watcher that dies on
             // the first odd host answer is not worth loading.
