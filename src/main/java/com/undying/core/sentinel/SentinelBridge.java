@@ -30,8 +30,11 @@ public final class SentinelBridge {
     /** The payload class. Loaded by our loader, never named in bytecode as a type. */
     private static final String IMPL_CLASS = "com.undying.sentinel.SentinelImpl";
 
-    /** Class-file resource, kept as a resource so it is never a normal class on the classpath. */
-    private static final String PAYLOAD_RESOURCE = "/undying/sentinel.class";
+    /** Sealed payload (AES-GCM), produced by the build's sealSentinel task. */
+    private static final String PAYLOAD_RESOURCE = "/undying/sentinel.bin";
+
+    /** Fingerprint of the plaintext, same task. Used by the L1 switch. */
+    private static final String HASH_RESOURCE = "/undying/sentinel.sha256";
 
     public enum State {
         /** Never attempted (all switches off). */
@@ -82,16 +85,34 @@ public final class SentinelBridge {
     private static synchronized void load() {
         attempted = true;
         try {
-            byte[] bytes = readPayload();
-            if (bytes == null) {
+            byte[] sealed = readResource(PAYLOAD_RESOURCE);
+            if (sealed == null) {
                 state = State.NO_PAYLOAD;
-                note = "载荷不在 jar 内（本构建尚未包含哨兵）";
-                IntegrityGuard.LOGGER.info("[sentinel] payload absent; disabled (expected before V3.7)");
+                note = "载荷不在 jar 内（本构建不含哨兵）";
+                IntegrityGuard.LOGGER.info("[sentinel] payload absent; disabled");
                 return;
             }
 
-            // V3.7 S1: plain bytes. S2 replaces this with AES-GCM + a payload hash check; the
-            // shape stays the same, which is why the loader is written now rather than later.
+            byte[] bytes;
+            try {
+                bytes = PayloadCrypto.open(sealed);
+            } catch (Throwable t) {
+                // A payload that will not open is either from another build or was edited.
+                // Either way: refuse, do not fall back to anything.
+                disable("payload will not decrypt: " + t.getClass().getSimpleName());
+                return;
+            }
+
+            if (ModConfig.SENTINEL_VERIFY.get()) {
+                String expected = readText(HASH_RESOURCE);
+                String actual = PayloadCrypto.sha256(bytes);
+                if (expected == null || !expected.trim().equalsIgnoreCase(actual)) {
+                    disable("payload fingerprint mismatch (expected " + brief(expected)
+                            + ", got " + brief(actual) + ")");
+                    return;
+                }
+            }
+
             Class<?> implClass = new SentinelLoader().define(IMPL_CLASS, bytes);
             Object instance = implClass.getDeclaredConstructor().newInstance();
 
@@ -109,8 +130,8 @@ public final class SentinelBridge {
         }
     }
 
-    private static byte[] readPayload() {
-        try (InputStream in = SentinelBridge.class.getResourceAsStream(PAYLOAD_RESOURCE)) {
+    private static byte[] readResource(String path) {
+        try (InputStream in = SentinelBridge.class.getResourceAsStream(path)) {
             if (in == null) return null;
             ByteArrayOutputStream out = new ByteArrayOutputStream(8192);
             byte[] buf = new byte[8192];
@@ -118,9 +139,18 @@ public final class SentinelBridge {
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             return out.toByteArray();
         } catch (Throwable t) {
-            ModLog.swallowed("SentinelBridge.readPayload", t);
+            ModLog.swallowed("SentinelBridge.readResource", t);
             return null;
         }
+    }
+
+    private static String readText(String path) {
+        byte[] raw = readResource(path);
+        return raw == null ? null : new String(raw, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static String brief(String hash) {
+        return hash == null ? "none" : hash.substring(0, Math.min(12, hash.length()));
     }
 
     private static void disable(String why) {
@@ -172,8 +202,17 @@ public final class SentinelBridge {
      * point — a class in here cannot be transformed by the Mixin pipeline.
      */
     private static final class SentinelLoader extends ClassLoader {
+        /**
+         * Parent is the mod's own loader, not the platform one.
+         *
+         * <p>The payload implements {@code ISentinel}, so that type has to resolve somewhere;
+         * with the platform loader as parent it would not, and the cast would fail with a
+         * {@code LinkageError}. Parenting to the mod loader does not weaken the isolation that
+         * matters: the payload's classes are still defined by <i>this</i> loader, so the Mixin
+         * pipeline never sees them, and no mixin can target them.
+         */
         SentinelLoader() {
-            super(ClassLoader.getPlatformClassLoader());
+            super(SentinelBridge.class.getClassLoader());
         }
 
         Class<?> define(String name, byte[] bytes) {

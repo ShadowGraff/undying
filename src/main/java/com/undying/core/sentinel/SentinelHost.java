@@ -32,6 +32,26 @@ public interface SentinelHost {
      */
     int deathLockPointsPresent();
 
+    /** How many guard classes this build expects to exist. The sentinel compares against it. */
+    int expectedDeathLockPoints();
+
+    /** Whether re-arming is switched on (L3). The sentinel asks; it does not decide policy. */
+    boolean rearmEnabled();
+
+    /** Whether the forensics log is switched on (L4). */
+    boolean forensicsEnabled();
+
+    /**
+     * Ask the mod to rebuild whatever it can: hidden slots, config snapshot, baseline.
+     *
+     * <p>Returns nothing on purpose. Success is measured by the next count of guards, not by a
+     * boolean the caller could misread as "fixed".
+     */
+    void requestRearm(String reason);
+
+    /** Append one line to the hash-chained log. The host owns the file, the sentinel owns the content. */
+    void appendForensics(String line);
+
     /** A short human-readable line describing the current state, for the sentinel's report. */
     String describe();
 }

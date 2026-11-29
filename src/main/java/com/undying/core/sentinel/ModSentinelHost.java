@@ -86,4 +86,90 @@ public final class ModSentinelHost implements SentinelHost {
     public static int expectedGuards() {
         return GUARD_CLASSES.length;
     }
+
+    @Override
+    public int expectedDeathLockPoints() {
+        return GUARD_CLASSES.length;
+    }
+
+    @Override
+    public boolean rearmEnabled() {
+        try {
+            return com.undying.core.ModConfig.SENTINEL_REARM.get();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean forensicsEnabled() {
+        try {
+            return com.undying.core.ModConfig.SENTINEL_FORENSICS.get();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * Rebuild what a missing guard would have stopped maintaining.
+     *
+     * <p>Re-arming cannot put a cancelled mixin back - the class is already transformed. What it
+     * can do is make sure the state the guards were protecting is re-established: hidden slots
+     * re-created, config snapshot refreshed, baseline re-captured. That is the difference between
+     * "the guard is gone" and "the guard is gone and nothing noticed".
+     */
+    @Override
+    public void requestRearm(String reason) {
+        try {
+            if (server == null) return;
+            var players = server.getPlayerList().getPlayers();
+            com.undying.core.IntegrityGuard.LOGGER.warn("[sentinel] re-arming: {}", reason);
+
+            for (var p : players) {
+                try {
+                    com.undying.core.HiddenSlots.init(p);
+                    com.undying.core.IntegrityGuard.onPlayerToggled(p);
+                    com.undying.core.SpawnProtection.onJoin(p);
+                } catch (Throwable t) {
+                    com.undying.core.ModLog.swallowed("ModSentinelHost.rearm", t);
+                }
+            }
+            com.undying.core.ProtectionBaseline.capture();
+            appendForensics("rearm at tick " + server.getTickCount() + ": " + reason);
+        } catch (Throwable t) {
+            com.undying.core.ModLog.swallowed("ModSentinelHost.requestRearm", t);
+        }
+    }
+
+    private static volatile String lastHash = "0000000000000000";
+
+    /**
+     * Append one line to the hash chain.
+     *
+     * <p>Each line carries the hash of the previous one, so deleting or editing a middle line
+     * breaks every line after it - which is the point: the log is evidence, and evidence that can
+     * be quietly rewritten is not evidence.
+     */
+    @Override
+    public void appendForensics(String line) {
+        try {
+            if (server == null) return;
+            java.nio.file.Path dir = com.undying.core.backup.BackupStore.root(
+                    server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT));
+            java.nio.file.Files.createDirectories(dir);
+            java.nio.file.Path log = dir.resolve("sentinel-forensics.log");
+
+            String payload = line.replace('\n', ' ');
+            String next = com.undying.core.sentinel.PayloadCrypto.sha256(
+                    (lastHash + "|" + payload).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            lastHash = next.length() >= 16 ? next.substring(0, 16) : next;
+
+            java.nio.file.Files.writeString(log,
+                    System.currentTimeMillis() + " " + lastHash + " " + payload + System.lineSeparator(),
+                    java.nio.charset.StandardCharsets.UTF_8,
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (Throwable t) {
+            com.undying.core.ModLog.swallowed("ModSentinelHost.appendForensics", t);
+        }
+    }
 }

@@ -186,6 +186,69 @@ tasks.named('processResources', ProcessResources).configure {
     }
 }
 
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sentinel payload (V3.7)
+//
+// The watcher class is compiled like any other, then sealed into
+// build/generated/sentinel/undying/sentinel.bin and kept OUT of the jar as a class file.
+// Two consequences worth stating: the code only exists in memory at runtime, and the jar
+// contains no plaintext copy for someone to patch with a hex editor.
+//
+// The key below must match PayloadCrypto.KEY. It is obfuscation, not a secret - see that
+// class's comment for why pretending otherwise would be dishonest.
+// ─────────────────────────────────────────────────────────────────────────────
+def sentinelKeyHex = '8f215cd46a039e4711b82d76fa3584590ce7429168 3bcd257a30148e53a96c0b'.replace(' ', '')
+def sentinelPayloadClass = 'com/undying/sentinel/SentinelImpl.class'
+def sentinelOutDir = layout.buildDirectory.dir('generated/sentinel')
+
+tasks.register('sealSentinel') {
+    group = 'build'
+    description = 'Encrypts the sentinel payload and records its fingerprint'
+    dependsOn tasks.named('classes')
+    def classFile = layout.buildDirectory.file("classes/java/main/${sentinelPayloadClass}")
+    inputs.file(classFile)
+    outputs.dir(sentinelOutDir)
+
+    doLast {
+        def src = classFile.get().asFile
+        if (!src.exists()) {
+            throw new GradleException("sentinel payload class missing: ${src}")
+        }
+        def plain = src.bytes
+        // BigInteger drops leading zero bytes, so normalise into a fixed 32-byte array by hand.
+        // (Groovy's array slicing returns a List, which is how the first version of this task
+        // failed with "No such property: length for class: java.lang.Byte".)
+        def raw = new BigInteger(sentinelKeyHex, 16).toByteArray()
+        def key = new byte[32]
+        int copy = Math.min(32, raw.length)
+        System.arraycopy(raw, raw.length - copy, key, 32 - copy, copy)
+
+        def iv = new byte[12]
+        new java.security.SecureRandom().nextBytes(iv)
+        def cipher = javax.crypto.Cipher.getInstance('AES/GCM/NoPadding')
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,
+                new javax.crypto.spec.SecretKeySpec(key, 'AES'),
+                new javax.crypto.spec.GCMParameterSpec(128, iv))
+        def body = cipher.doFinal(plain)
+
+        def outDir = sentinelOutDir.get().asFile
+        outDir.mkdirs()
+        def blob = new File(outDir, 'undying/sentinel.bin')
+        blob.parentFile.mkdirs()
+        def blobBytes = new byte[iv.length + body.length]
+        System.arraycopy(iv, 0, blobBytes, 0, iv.length)
+        System.arraycopy(body, 0, blobBytes, iv.length, body.length)
+        blob.bytes = blobBytes
+
+        def md = java.security.MessageDigest.getInstance('SHA-256').digest(plain)
+        def hash = md.collect { String.format('%02x', it) }.join()
+        new File(outDir, 'undying/sentinel.sha256').text = hash
+
+        logger.lifecycle("sentinel: sealed ${plain.length} bytes -> ${blob.size()} bytes, sha256 ${hash.take(16)}...")
+    }
+}
+
 // Example for how to get properties into the manifest for reading at runtime.
 tasks.named('jar', Jar).configure {
     manifest {
@@ -211,6 +274,13 @@ tasks.named('jar', Jar).configure {
     from(project.file('LICENSE')) {
         into 'META-INF'
     }
+
+    // The watcher ships sealed, never as a class file.
+    dependsOn tasks.named('sealSentinel')
+    from(sentinelOutDir) {
+        into ''
+    }
+    exclude 'com/undying/sentinel/**'
 }
 
 // However if you are in a multi-project build, dev time needs unobfed jar files, so you can delay the obfuscation until publishing by doing:

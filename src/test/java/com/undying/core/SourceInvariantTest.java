@@ -214,4 +214,28 @@ class SourceInvariantTest {
         }
         return best;
     }
+
+    @Test
+    void theSentinelPayloadOnlyDependsOnItsOwnInterfaces() throws IOException {
+        // The payload is loaded by a child loader whose parent is the mod loader. Every extra
+        // import is another type that must resolve identically on both sides, and the failure mode
+        // is a LinkageError at startup - the one thing this feature must never cause. Keeping the
+        // import list to "the two interfaces and java.*" is the whole safety argument, so it is
+        // checked rather than trusted.
+        java.nio.file.Path payload = Path.of("src", "main", "java", "com", "undying", "sentinel", "SentinelImpl.java");
+        assumeTrue(Files.isRegularFile(payload), "payload source not present");
+
+        java.util.List<String> bad = new ArrayList<>();
+        for (String line : Files.readAllLines(payload, StandardCharsets.UTF_8)) {
+            String t = line.strip();
+            if (!t.startsWith("import ")) continue;
+            String imp = t.substring(7).replace(";", "").strip();
+            boolean allowed = imp.startsWith("java.")
+                    || imp.startsWith("javax.")
+                    || imp.startsWith("com.undying.core.sentinel.");
+            if (!allowed) bad.add(imp);
+        }
+        assertTrue(bad.isEmpty(),
+                "payload must not depend on mod internals (portability across loaders): " + bad);
+    }
 }
