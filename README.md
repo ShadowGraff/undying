@@ -18,6 +18,7 @@ Everything this mod does, at a glance. Each item is detailed in its own section 
 | 健康闸门 / Health gate | 血量不会被写成 0，包括绕过 `hurt()` 的直接写入 / Health can never be written as 0, including direct writes that skip `hurt()` |
 | 隐藏槽位 / Hidden slots | 隐形图腾、360° 守护神盾、隐藏盔甲，玩家不可见不可丢 / Invisible totem, ward shield, hidden armour — unseen and undroppable |
 | 反篡改 / Anti-tamper | 拦截有害状态效果与大额经验扣除 / Blocks harmful effects and large XP drains |
+| 哨兵 / Sentinel | 可选：把自检放进独立类加载器，mixin 打不到它；发现守卫失活能重武装 / Optional: a watcher in its own class loader, out of reach of mixins |
 | 传送校验 / Teleport guard | 每次传送先拦下，弹窗显示目的地与来源并暂停游戏询问 / Every teleport is held and shown as a question |
 | 伤害钳制 / Damage clamp | 单次伤害最多打到最后一格，`/kill` 的 `Float.MAX_VALUE` 也一样 / No single hit may cross the last heart, `/kill` included |
 | 世界守卫 / World guard | 模组想踢你出去或关掉服务器时先暂停问一句，并显示来源与理由 / Holds a kick or a forced shutdown and asks first, showing source and reason |
@@ -154,8 +155,8 @@ current implementation:
 | 死亡锁拦截点 / Death-lock interception points | 13 |
 | 环境门禁调用点 / Environment gate call sites | 31 |
 | 自检探针 / Self-check probes | 10 |
-| 主要类 / Main classes | 112（不含 17 个 mixin / excluding the 17 mixins） |
-| 单元测试 / Unit tests | 222（27 个测试类 / 27 test classes） |
+| 主要类 / Main classes | 118（不含 17 个 mixin / excluding the 17 mixins） |
+| 单元测试 / Unit tests | 229（28 个测试类 / 28 test classes） |
 
 **一个死亡要真正发生，需要上述拦截点同时失效。** 每个点都在代码里独立实现，不共享同一个开关。
 
@@ -390,6 +391,122 @@ restores them and reports.
 
 The comparison excludes `damageBoost` and `deathAura`: these are player choices, and changing
 them is not tampering.
+
+---
+
+## 哨兵 / Sentinel
+
+可选的一层观察者，默认关闭。用途只有一个：**发现防护被人从内部拆掉了，并且尽量把它压回去。**
+
+An optional watcher, off by default. One job: notice that protection was taken apart from the
+inside, and push back what can still be pushed back.
+
+### 为什么需要它 / Why it exists
+
+一个 mixin 被取消时，游戏不会崩，不会报错，也不会留下日志——它只是**不再被调用**。玩家看到的是
+"这次怎么没挡住"，而不是"有人动过手脚"。这一层就是用来把"没人知道"变成"看得见"。
+
+A cancelled mixin does not crash, log, or warn. It simply stops being called. From the player's
+side that looks like "protection failed this time", not "someone interfered". This layer turns the
+second into something visible.
+
+### 它是怎么做到 mixin 打不到的 / How it escapes mixins
+
+Mixin 只能改写 Forge 那条类加载流水线上的类。哨兵被放在**自己的类加载器**里，字节码从 jar 内的
+加密载荷里解出来，磁盘上没有明文 `.class`：
+
+```
+Forge 的 TransformingClassLoader（mixin 只改这条流水线）
+├─ net.minecraft.*
+├─ com.undying.core.*          ← 主模组
+└─ 其他模组
+
+我们自己的类加载器（独立，mixin 看不到这一层）
+└─ SentinelImpl                ← 哨兵
+```
+
+Mixin only transforms classes on Forge's loading pipeline. The sentinel is defined by a loader of
+its own, from an encrypted payload inside the jar — there is no plaintext class file to patch:
+
+
+### 它能做什么、不能做什么 / What it can and cannot do
+
+| 能做 / Can | 为什么 / Why |
+|---|---|
+| 数守卫还在不在 / Count whether guards are still there | 每 40 tick 一次，只读 |
+| 发现失活后重武装 / Re-arm after a guard disappears | 重建隐藏槽、刷新配置快照 |
+| 写哈希链取证日志 / Write a hash-chained log | 每行带上一行哈希，改中间一行后面全断 |
+| 读 agent 的观察结果 / Read the agent's observations | 可选，实验性 |
+
+| 不能做 / Cannot | 为什么 / Why |
+|---|---|
+| 取消一次伤害 / Cancel a hit | **它没有钩子。** 拦截靠 mixin，而 mixin 改不到它的类 |
+| 阻止 `remove(KILLED)` | 同上 |
+| 把被取消的 mixin 装回去 | 类已经转换完了，进程内没有回头路 |
+| 拦住反射 / `Unsafe` | 同进程内没有任何东西能拦 |
+
+**诚实说法**：这一层把攻击成本从"改个包就能破"提高到"要写一段真正的攻击代码"。
+它不是"无法破解"，也不该被描述成"更强的拦截层"——它不拦任何东西。
+
+**Honest claim:** this raises the cost from "unzip the jar and edit a line" to "write real attack
+code". It is not unbreakable, and it must not be described as a stronger interception layer — it
+intercepts nothing.
+
+### 五个开关 / Five switches
+
+配置里是五个独立键（`[undying.sentinel]`），面板上折成三个档位——五开关会产生 32 种组合，
+其中大多数是"半套防护"，没人能推理。
+
+| 键 / Key | 做什么 / What |
+|---|---|
+| `verifyPayload` | 加载前校验载荷指纹，不符就不加载 |
+| `detect` | 每 40 tick 查一次 mixin 配置是否还在 |
+| `rearm` | 发现缺失时重建状态（依赖 `detect`） |
+| `forensics` | 哈希链日志，写在 `_undying_backup/sentinel-forensics.log` |
+| `agent` | 实验性，读取 `undying-agent` 的观察结果 |
+
+| 档位 / Preset | 实际打开 |
+|---|---|
+| 关 / Off | 全部 false（默认） |
+| 只诊断 / Diagnose | `verifyPayload` + `detect` + `forensics` |
+| 标准 / Standard | 以上 + `rearm` |
+
+**改动要重启客户端才生效。** 哨兵活在启动阶段；一个能被中途关掉的观察者不算观察者。
+
+### 重武装不会重定义"受保护" / Re-arming never redefines what protected means
+
+这一条是踩过坑才写的。第一版在发现守卫缺失时会**重捕基线**，结果等于每两秒把冻结的基线刷新成
+当时的配置——正好拆掉基线这层保护本身。现在重武装只重建状态（隐藏槽、配置快照），
+**绝不重捕基线**，并且有一条源码测试锁死这条规则。
+
+This was learned the hard way: the first version re-captured the baseline while re-arming, which
+every two seconds replaced the frozen configuration with whatever the file said at that moment —
+undoing the very protection the baseline exists for. Re-arming now rebuilds state only.
+
+### 实验性：agent / Experimental: the agent
+
+给启动器加 `-javaagent:<路径>/undying-agent.jar`，它会观察我们的类是否被重定义，**不修改任何字节码**。
+开关在游戏内配置界面打开，声明页会给出你这台机器上的完整参数并提供复制按钮。
+
+只有在发现其它防护全部失效时才值得开；正常游玩开着它没有任何额外收益。
+
+Add `-javaagent:<path>/undying-agent.jar` to the launcher. It observes whether our classes are
+redefined and never rewrites bytecode. The switch lives in the in-game config, and the confirmation
+screen shows the exact argument for this installation, with a copy button.
+
+### 失败了会怎样 / When it fails
+
+| 情况 | 行为 |
+|---|---|
+| 载荷不在 jar 里 | 状态"未包含"，主模组行为不变 |
+| 解密失败 / 指纹不符 | 禁用哨兵，WARN 一行，游戏照常进 |
+| 哨兵内部抛异常 | 本次会话禁用，不重试 |
+| 主模组不认识哨兵 | 不加载任何东西（接口找不到就直接跳过） |
+
+失败一律偏向"没有哨兵"，因为**让游戏起不来**比少一层防护糟糕得多。
+
+Failures always resolve to "no sentinel": a mod that will not start is worse than a mod with one
+fewer safeguard.
 
 ---
 
@@ -746,7 +863,7 @@ broken UI is more disruptive than an un-banned button), while the gate fails clo
 
 ### 配置界面 / Config screen
 
-`O` 键打开（默认键位，可在「控制 → 按键绑定 → Undying」里改）。27 个开关按窗口大小自动排开，状态用颜色区分；底部五个入口分别进入「领域白名单」「透视」「快捷控制」「存档救援」和关闭界面。所有改动即时写入 TOML，没有「保存」按钮——需要二次确认的勾选框是最容易被存错的东西。
+`O` 键打开（默认键位，可在「控制 → 按键绑定 → Undying」里改）。27 个开关按窗口大小自动排开，状态用颜色区分；底部六个入口分别进入「领域白名单」「透视」「快捷控制」「存档救援」「哨兵」和关闭界面。所有改动即时写入 TOML，没有「保存」按钮——需要二次确认的勾选框是最容易被存错的东西。
 
 Opened with `O` (a real key binding, so it appears under Controls → Key Binds → Undying and can be rebound). Twenty-eight switches, laid out to fit whatever window height they are given; the five buttons at the bottom open the domain allow-list editor, the outline page, the quick-controls page, the save-rescue page, or close the screen. Changes are written to the TOML immediately — there is no Save button, because a checkbox that needs a second confirmation is the thing that gets saved wrongly.
 
