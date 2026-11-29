@@ -18,7 +18,7 @@ Everything this mod does, at a glance. Each item is detailed in its own section 
 | 健康闸门 / Health gate | 血量不会被写成 0，包括绕过 `hurt()` 的直接写入 / Health can never be written as 0, including direct writes that skip `hurt()` |
 | 隐藏槽位 / Hidden slots | 隐形图腾、360° 守护神盾、隐藏盔甲，玩家不可见不可丢 / Invisible totem, ward shield, hidden armour — unseen and undroppable |
 | 反篡改 / Anti-tamper | 拦截有害状态效果与大额经验扣除 / Blocks harmful effects and large XP drains |
-| 哨兵 / Sentinel | 可选：把自检放进独立类加载器，mixin 打不到它；发现守卫失活能重武装 / Optional: a watcher in its own class loader, out of reach of mixins |
+| 哨兵 / Sentinel | 可选：独立的观察者，活在自己的类加载器里，mixin 打不到它；发现守卫失活能报警并重武装 / Optional: an independent watcher in its own class loader, out of reach of mixins |
 | 传送校验 / Teleport guard | 每次传送先拦下，弹窗显示目的地与来源并暂停游戏询问 / Every teleport is held and shown as a question |
 | 伤害钳制 / Damage clamp | 单次伤害最多打到最后一格，`/kill` 的 `Float.MAX_VALUE` 也一样 / No single hit may cross the last heart, `/kill` included |
 | 世界守卫 / World guard | 模组想踢你出去或关掉服务器时先暂停问一句，并显示来源与理由 / Holds a kick or a forced shutdown and asks first, showing source and reason |
@@ -52,7 +52,7 @@ Everything this mod does, at a glance. Each item is detailed in its own section 
 |---|---|
 | 自检 / Self-check | 10 项探针，回答「钩子还在不在」/ 10 probes answering "is the hook still attached" |
 | 完整性守卫 / Integrity guard | 定时核对配置与隐藏槽位，被改动则修复 / Periodically verifies and repairs config and hidden slots |
-| 模组扫描 / Mod scan | 5 个维度，含原版资源覆盖检测 / Five dimensions including vanilla resource overrides |
+| 威胁扫描 / Threat scan | 5 个维度，含原版资源覆盖检测 / Five dimensions including vanilla resource overrides |
 | 滚动报告 / Rolling report | 7 份 × 12000 字，永不无限增长 / Seven files of 12000 characters, never unbounded |
 | 呈现控制 / Presentation prompt | 进世界询问是否启用扫描 / Asks once, on world entry, whether to enable the scan |
 
@@ -60,7 +60,7 @@ Everything this mod does, at a glance. Each item is detailed in its own section 
 
 | 功能 / Feature | 作用 / What it does |
 |---|---|
-| 配置界面 / Config screen | `O` 键打开，27 个开关，另有领域白名单、透视、快捷控制、存档救援四页；键位可在「控制 → 按键绑定」里改 / Opened with `O`, twenty-seven switches plus four sub-pages |
+| 配置界面 / Config screen | `O` 键打开，27 个开关，另有领域白名单、透视、快捷控制、存档救援、哨兵五页；键位可在「控制 → 按键绑定」里改 / Opened with `O`, twenty-seven switches plus five sub-pages |
 | 领域白名单 / Domain allow-list | 按类别勾选 + 按实体搜索勾选 / Category toggles plus a searchable entity list |
 | 语言 / Language | 界面随游戏语言切换；聊天中英并排；配置注释双语 / GUI follows the game language; chat shows both; bilingual config comments |
 | 物品栏提示 / Inventory prompt | 左下角非阻塞面板，`Y×3` 回滚 / `N×3` 忽略 / Non-blocking corner panel, `Y×3` to roll back, `N×3` to ignore |
@@ -156,7 +156,7 @@ current implementation:
 | 环境门禁调用点 / Environment gate call sites | 31 |
 | 自检探针 / Self-check probes | 10 |
 | 主要类 / Main classes | 118（不含 17 个 mixin / excluding the 17 mixins） |
-| 单元测试 / Unit tests | 229（28 个测试类 / 28 test classes） |
+| 单元测试 / Unit tests | 234（29 个测试类 / 29 test classes） |
 
 **一个死亡要真正发生，需要上述拦截点同时失效。** 每个点都在代码里独立实现，不共享同一个开关。
 
@@ -699,6 +699,13 @@ Not affected: a normal death with immortal mode off — protection does not enga
 
 **When a mod tries to take you out of the world, it asks first** — a kick (including the disconnect a ban causes) or a forced shutdown.
 
+**默认开启。** 关掉它等于把"别人结束你的会话"这件事重新变成一句话的事——这条保护默认关着就没有意义。
+你自己的"保存并退出"不受影响：`QuitIntent` 把两者区分开，仍然是一次点击。
+
+**On by default.** Switched off, this protection would be worthless: the whole point is that
+someone else ending your session should not be a one-liner. Your own "save and quit" is unaffected —
+`QuitIntent` tells the two apart.
+
 弹窗会暂停游戏，显示**来源**（这条命令是什么 / 哪个线程）和**它给的理由原文**，按钮是
 「留下」/「接受」。ESC 等于「留下」——沉默绝不能被当成同意。
 
@@ -766,8 +773,8 @@ not happen. The cost — no suicide while immortal — is a contradiction remove
 ## 关于常驻 / About keeping it installed
 
 **建议常驻。** 关掉总开关（`masterToggle`）之后，本模组不再介入任何游戏逻辑：不拦伤害、不改血量、
-不碰物品栏、不发任何封包。默认关闭的那些低频功能（威胁扫描、世界守卫）在关闭状态下
-一次也不会运行。
+不碰物品栏、不发任何封包。默认关闭的那些低频功能（如威胁扫描）在关闭状态下一次也不会运行。
+（世界守卫是例外：它默认开启，因为「默认关」等于没装。）
 
 **Recommended as a permanent install.** With the master switch off, the mod does not touch game
 logic at all: no damage interception, no health writes, no inventory access, no packets. Features
@@ -785,6 +792,7 @@ another modpack as it is.
 | 路径 / Path | 内容 / What it is | 怎么处理 / What to do |
 |---|---|---|
 | `<存档>/_undying_backup/` | 玩家状态快照（`<uuid>.dat`，死亡回滚用） | 可以直接删；删了就是没有回滚点 |
+| `<存档>/_undying_backup/sentinel-forensics.log` | 哨兵的哈希链取证日志（开启 forensics 才会生成）；每行带上一行哈希，改中间一行后面全断 | 删掉等于放弃取证，防护本身不受影响 |
 | `<存档>/_undying_backup/world/` | 世界备份副本（开启「存档救援」后才生成） | 同上；删掉就是没有回滚点，世界本身不受影响 |
 | `*.corrupt-<时间戳>` | 损坏文件的留底（发现坏档时改名保留） | 确认修好了再删；那是我们唯一的证据 |
 
@@ -865,7 +873,7 @@ broken UI is more disruptive than an un-banned button), while the gate fails clo
 
 `O` 键打开（默认键位，可在「控制 → 按键绑定 → Undying」里改）。27 个开关按窗口大小自动排开，状态用颜色区分；底部六个入口分别进入「领域白名单」「透视」「快捷控制」「存档救援」「哨兵」和关闭界面。所有改动即时写入 TOML，没有「保存」按钮——需要二次确认的勾选框是最容易被存错的东西。
 
-Opened with `O` (a real key binding, so it appears under Controls → Key Binds → Undying and can be rebound). Twenty-eight switches, laid out to fit whatever window height they are given; the five buttons at the bottom open the domain allow-list editor, the outline page, the quick-controls page, the save-rescue page, or close the screen. Changes are written to the TOML immediately — there is no Save button, because a checkbox that needs a second confirmation is the thing that gets saved wrongly.
+Opened with `O` (a real key binding, so it appears under Controls → Key Binds → Undying and can be rebound). Twenty-seven switches, laid out to fit whatever window height they are given; the six buttons at the bottom open the domain allow-list editor, the outline page, the quick-controls page, the save-rescue page, the sentinel page, or close the screen. Changes are written to the TOML immediately — there is no Save button, because a checkbox that needs a second confirmation is the thing that gets saved wrongly.
 
 ### 语言 / Language
 
