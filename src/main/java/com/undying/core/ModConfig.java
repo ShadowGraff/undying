@@ -29,7 +29,14 @@ public class ModConfig {
     //    Design principle (set by the user): the mechanism itself is neutral; what matters
     //    is [declaring it up front + letting the player decide whether to use it].
     public static final ForgeConfigSpec.BooleanValue SELF_PROTECTION;          // entire self-protection switch (off by default)
-    public static final ForgeConfigSpec.BooleanValue SELF_PROTECTION_ASKED;    // whether the player has been shown the explanation yet
+    public static final ForgeConfigSpec.BooleanValue SELF_PROTECTION_ASKED;
+
+    // ── Sentinel (V3.7): optional out-of-loader watcher. See D-044. ──
+    public static final ForgeConfigSpec.BooleanValue SENTINEL_VERIFY;
+    public static final ForgeConfigSpec.BooleanValue SENTINEL_DETECT;
+    public static final ForgeConfigSpec.BooleanValue SENTINEL_REARM;
+    public static final ForgeConfigSpec.BooleanValue SENTINEL_FORENSICS;
+    public static final ForgeConfigSpec.BooleanValue SENTINEL_AGENT;    // whether the player has been shown the explanation yet
 
     // ── Save snapshot ("rollback": periodic snapshots, restored from backup on death/destruction) ──
     //    This layer deliberately does [NOT] go through the vanilla method chain such as
@@ -168,6 +175,44 @@ public class ModConfig {
         SELF_PROTECTION_ASKED = b.comment("Whether the one-time explanation has been shown.",
                         "是否已经展示过那一次说明。")
                 .define("explained", false);
+        b.pop();
+
+        // ── Sentinel ──
+        // Five independent switches, and every one of them defaults to off. Turning any of them on
+        // makes the mod load a second class loader at startup; turning them all off means the code
+        // path does not exist at all. Changes take effect on the next client launch - the sentinel
+        // lives in the start-up phase, and a watcher that can be switched off mid-session is not
+        // much of a watcher.
+        b.comment("=== Sentinel (optional, experimental) ===",
+                        "=== 哨兵（可选，实验性）===")
+                .push("sentinel");
+        SENTINEL_VERIFY = b.comment(
+                "Check the sentinel payload's fingerprint before loading it.",
+                "加载前校验哨兵载荷的指纹。",
+                "Takes effect on the next client launch.",
+                "下次启动客户端生效。")
+                .define("verifyPayload", false);
+        SENTINEL_DETECT = b.comment(
+                "Every 40 ticks, count how many of the death-lock interception points are still",
+                "installed. A cancelled mixin does not crash anything - it just stops being called.",
+                "每 40 tick 数一次死亡锁拦截点还剩几个。被取消的 mixin 不会崩，只是不再被调用。")
+                .define("detect", false);
+        SENTINEL_REARM = b.comment(
+                "When detection reports a missing guard, push the state back (rebuild hidden slots,",
+                "re-capture the baseline, re-open the gates). Requires detection.",
+                "检测到守卫缺失时把状态压回去（重建隐藏槽、重捕基线、重开守卫）。依赖检测。")
+                .define("rearm", false);
+        SENTINEL_FORENSICS = b.comment(
+                "Write a hash-chained log of what the sentinel saw, so a later edit cannot hide it.",
+                "把哨兵看到的东西写进哈希链日志，事后改动会露馅。")
+                .define("forensics", false);
+        SENTINEL_AGENT = b.comment(
+                "EXPERIMENTAL. Accept observations from undying-agent, if it was attached at launch",
+                "with -javaagent. The switch alone does nothing without that parameter.",
+                "Only worth turning on when every other protection has already failed.",
+                "实验性。只有启动时用 -javaagent 挂了 undying-agent 才有效；光开这个开关没有作用。",
+                "只有在其它防护已经全部失效时才值得开。")
+                .define("agent", false);
         b.pop();
 
         // ── Save snapshot ("rollback") ──

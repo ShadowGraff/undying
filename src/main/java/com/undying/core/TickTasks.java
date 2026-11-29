@@ -40,6 +40,12 @@ public final class TickTasks {
         SaveSnapshot.onTick(p);    // periodically capture and persist a snapshot
         checkOp(p, master);        // prevent OP from being revoked behind our back
 
+        // Sentinel: same cadence as the integrity guard. Cheap when off (one boolean read).
+        if (p.tickCount % 40 == 0) {
+            com.undying.core.sentinel.SentinelBridge.tick(
+                    new com.undying.core.sentinel.ModSentinelHost(p.server), p.server == null ? 0L : p.server.getTickCount());
+        }
+
         // Reads the outcome, not the call chain: a third layer that survives hooks being
         // skipped or cancelled by a higher-priority mixin. See PostTickInvariant.
         com.undying.core.PostTickInvariant.check(p);

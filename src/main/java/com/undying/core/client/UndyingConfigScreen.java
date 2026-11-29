@@ -105,13 +105,14 @@ public class UndyingConfigScreen extends Screen {
                     .bounds(x, y, w, h).build());
         }
 
-        // Bottom row: five entries. Widths are computed from the window so they cannot run into
+        // Bottom row: six entries. Widths are computed from the window so they cannot run into
         // each other on a narrow screen — the same rule the grid above follows.
         int bottom = ConfigLayout.bottomRowY(this.height);
         int gap = 4;
-        int total = Math.min(this.width - 20, 5 * 64 + 4 * gap);
-        int btnW = Math.max(42, (total - 4 * gap) / 5);
-        int x = (this.width - (btnW * 5 + gap * 4)) / 2;
+        final int entries = 6;
+        int total = Math.min(this.width - 20, entries * 64 + (entries - 1) * gap);
+        int btnW = Math.max(40, (total - (entries - 1) * gap) / entries);
+        int x = (this.width - (btnW * entries + gap * (entries - 1))) / 2;
 
         this.addRenderableWidget(Button.builder(Component.translatable("undying.config.allow_list"),
                         b -> this.minecraft.setScreen(new DomainAllowScreen(this)))
@@ -127,6 +128,10 @@ public class UndyingConfigScreen extends Screen {
         x += btnW + gap;
         this.addRenderableWidget(Button.builder(Component.translatable("undying.config.backup"),
                         b -> this.minecraft.setScreen(new BackupScreen(this)))
+                .bounds(x, bottom, btnW, 20).build());
+        x += btnW + gap;
+        this.addRenderableWidget(Button.builder(Component.translatable("undying.config.sentinel"),
+                        b -> this.minecraft.setScreen(new SentinelScreen(this)))
                 .bounds(x, bottom, btnW, 20).build());
         x += btnW + gap;
         this.addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
