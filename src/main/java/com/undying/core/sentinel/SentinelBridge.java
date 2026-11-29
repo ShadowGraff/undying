@@ -179,6 +179,24 @@ public final class SentinelBridge {
         }
     }
 
+    /** How many of our classes the agent has seen. Zero when it is not attached. */
+    public static int agentSeen() {
+        return intProperty("undying.agent.seen");
+    }
+
+    /** How many times a class of ours came through again - what a retransform looks like inside. */
+    public static int agentRetransformed() {
+        return intProperty("undying.agent.retransformed");
+    }
+
+    private static int intProperty(String key) {
+        try {
+            return Integer.parseInt(System.getProperty(key, "0"));
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
     /** One line for SelfGuard / the sentinel screen. Never throws. */
     public static String statusLine() {
         try {

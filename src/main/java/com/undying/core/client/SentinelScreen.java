@@ -109,6 +109,8 @@ public class SentinelScreen extends Screen {
 
         String agent = SentinelBridge.agentPresent()
                 ? Component.translatable("undying.sentinel.agent_present").getString()
+                  + "  (" + SentinelBridge.agentSeen() + " classes, "
+                  + SentinelBridge.agentRetransformed() + " retransforms)"
                 : Component.translatable("undying.sentinel.agent_absent").getString();
         g.drawCenteredString(this.font, agent, this.width / 2, 54, SentinelBridge.agentPresent() ? 0x55FF55 : 0xAAAAAA);
 

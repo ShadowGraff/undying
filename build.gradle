@@ -249,6 +249,54 @@ tasks.register('sealSentinel') {
     }
 }
 
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Experimental agent (V3.7 S5)
+//
+// A separate jar, loaded with -javaagent, that observes our classes and never modifies them.
+// Separate on purpose: it must be droppable into a launcher's JVM arguments without touching
+// the mod jar, and removable the same way if it ever misbehaves.
+//
+// It has no source set dependencies at all - plain Java, no Minecraft, no Forge - so it can be
+// built and tested without the game even being present.
+// ─────────────────────────────────────────────────────────────────────────────
+sourceSets {
+    agent {
+        java {
+            srcDir 'agent/src/main/java'
+        }
+        compileClasspath = files()
+    }
+}
+
+tasks.named('compileAgentJava', JavaCompile).configure {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+tasks.register('agentJar', Jar) {
+    group = 'build'
+    description = 'Builds undying-agent.jar (-javaagent parameter)'
+    dependsOn tasks.named('agentClasses')
+    archiveFileName = 'undying-agent.jar'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+
+    from sourceSets.agent.output
+
+    manifest {
+        attributes([
+                'Premain-Class'            : 'com.undying.agent.UndyingAgent',
+                'Can-Retransform-Classes'  : 'true',
+                'Implementation-Title'     : 'undying-agent',
+                'Implementation-Version'   : project.version
+        ])
+    }
+}
+
+tasks.named('build') {
+    dependsOn tasks.named('agentJar')
+}
+
 // Example for how to get properties into the manifest for reading at runtime.
 tasks.named('jar', Jar).configure {
     manifest {
