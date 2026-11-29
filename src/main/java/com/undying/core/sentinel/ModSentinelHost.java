@@ -33,9 +33,7 @@ public final class ModSentinelHost implements SentinelHost {
     };
 
     /** At most one re-arm per minute: repairs are expensive and repeated alarms add no signal. */
-    private static final long REARM_COOLDOWN_TICKS = 1200;
-
-    private static volatile long lastRearmTick = -REARM_COOLDOWN_TICKS;
+    private static final RearmGate REARM_GATE = new RearmGate(1200);
 
     private final MinecraftServer server;
 
@@ -75,8 +73,29 @@ public final class ModSentinelHost implements SentinelHost {
      * but it is evidence: it turns true when the config is dropped, and it cannot flip for a
      * harmless reason. That trade is deliberate — a false alarm here has real cost.
      */
+    /**
+     * Where the count comes from. Replaceable only for tests — the production value asks Mixin.
+     *
+     * <p>This seam exists because the interesting failure of this method (a wrong count leading to a
+     * false alarm) was the bug that shipped this morning, and it is otherwise unreachable without a
+     * running game.
+     */
+    static volatile java.util.function.IntSupplier guardProbe = ModSentinelHost::probeMixinEnvironment;
+
+    static void setGuardProbeForTest(java.util.function.IntSupplier probe) {
+        guardProbe = probe == null ? ModSentinelHost::probeMixinEnvironment : probe;
+    }
+
     @Override
     public int deathLockPointsPresent() {
+        try {
+            return guardProbe.getAsInt();
+        } catch (Throwable t) {
+            return GUARD_CLASSES.length;   // unknown is not an attack
+        }
+    }
+
+    private static int probeMixinEnvironment() {
         try {
             var env = org.spongepowered.asm.mixin.MixinEnvironment.getCurrentEnvironment();
             if (env == null) return GUARD_CLASSES.length;   // no environment: say nothing is wrong
@@ -148,8 +167,7 @@ public final class ModSentinelHost implements SentinelHost {
             // Rate limited: an alarm that repeats every two seconds is not more informative than
             // one that fires once a minute, and re-arming is not free - it rebuilds slots.
             long now = server.getTickCount();
-            if (now - lastRearmTick < REARM_COOLDOWN_TICKS) return;
-            lastRearmTick = now;
+            if (!REARM_GATE.tryAcquire(now)) return;
 
             for (var p : players) {
                 try {
