@@ -170,5 +170,7 @@
   "undying.sentinel.agent_warn.4": "只有在发现其它防护全部失效时，开启它才有意义。",
   "undying.sentinel.agent_warn.5": "正常游玩时开着它，不会让你多一分安全。",
   "undying.sentinel.agent_accept": "我已理解，开启",
-  "undying.sentinel.agent_decline": "先不开"
+  "undying.sentinel.agent_decline": "先不开",
+  "undying.sentinel.agent_arg_hint": "把它加到启动器的 JVM 参数里（把 undying-agent.jar 放到下面这个路径）：",
+  "undying.sentinel.agent_copy": "复制启动参数"
 }

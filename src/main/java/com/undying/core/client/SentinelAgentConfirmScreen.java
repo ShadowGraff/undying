@@ -28,6 +28,23 @@ public class SentinelAgentConfirmScreen extends Screen {
     private final Screen parent;
     private final Runnable onConfirm;
 
+    /**
+     * The exact argument for this installation.
+     *
+     * <p>Hard-coding "mods/undying-agent.jar" in the text was the first version, and it is wrong
+     * often enough to matter: a versioned instance keeps mods under
+     * {@code versions/<name>/mods}, while a plain install puts them in {@code .minecraft/mods}.
+     * The game directory is known at runtime, so the screen asks for it instead of guessing.
+     */
+    static String agentArgument() {
+        try {
+            java.io.File dir = net.minecraft.client.Minecraft.getInstance().gameDirectory;
+            return "-javaagent:" + new java.io.File(dir, "undying-agent.jar").getAbsolutePath();
+        } catch (Throwable t) {
+            return "-javaagent:<游戏目录>/undying-agent.jar";
+        }
+    }
+
     public SentinelAgentConfirmScreen(Screen parent, Runnable onConfirm) {
         super(Component.translatable("undying.sentinel.agent_confirm_title"));
         this.parent = parent;
@@ -42,6 +59,10 @@ public class SentinelAgentConfirmScreen extends Screen {
         this.addRenderableWidget(Button.builder(Component.translatable("undying.sentinel.agent_decline"),
                         b -> this.minecraft.setScreen(parent))
                 .bounds(cx - 154, y, 150, 20).build());
+
+        this.addRenderableWidget(Button.builder(Component.translatable("undying.sentinel.agent_copy"),
+                        b -> copyArgument())
+                .bounds(cx - 154, y - 24, 150, 20).build());
 
         this.addRenderableWidget(Button.builder(Component.translatable("undying.sentinel.agent_accept"),
                         b -> onConfirm.run())
@@ -66,7 +87,22 @@ public class SentinelAgentConfirmScreen extends Screen {
             }
         }
 
+        // The argument itself, in full: the player should be able to read it, copy it, and paste it
+        // into a launcher without translating a placeholder into a path first.
+        int argY = this.height - 84;
+        g.drawCenteredString(this.font, Component.translatable("undying.sentinel.agent_arg_hint"),
+                cx, argY, 0xFFFFFF);
+        g.drawCenteredString(this.font, agentArgument(), cx, argY + 14, 0xFFFF55);
+
         super.render(g, mouseX, mouseY, partialTick);
+    }
+
+    private void copyArgument() {
+        try {
+            this.minecraft.keyboardHandler.setClipboard(agentArgument());
+        } catch (Throwable t) {
+            com.undying.core.ModLog.swallowed("SentinelAgentConfirmScreen.copy", t);
+        }
     }
 
     @Override

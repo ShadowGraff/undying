@@ -170,5 +170,7 @@
   "undying.sentinel.agent_warn.4": "It is worth turning on only after every other protection has failed.",
   "undying.sentinel.agent_warn.5": "Leaving it on during normal play buys you nothing.",
   "undying.sentinel.agent_accept": "I understand, enable",
-  "undying.sentinel.agent_decline": "Not now"
+  "undying.sentinel.agent_decline": "Not now",
+  "undying.sentinel.agent_arg_hint": "Add this to your launcher's JVM arguments (put undying-agent.jar at the path below):",
+  "undying.sentinel.agent_copy": "Copy argument"
 }
