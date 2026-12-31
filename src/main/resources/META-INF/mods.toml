@@ -7,6 +7,7 @@ modId="${mod_id}"
 version="${mod_version}"
 displayName="Undying"
 authors="${mod_authors}"
+logoFile="logo.png"
 # NOTE: this mod is single-player only. It is inert on any multiplayer
 # environment (LAN, remote server, dedicated server). See Environment.java.
 description='''No-death protection: immortal mode, death lock, hidden slots, Void Sword.

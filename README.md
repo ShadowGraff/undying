@@ -64,6 +64,7 @@ Everything this mod does, at a glance. Each item is detailed in its own section 
 | 领域白名单 / Domain allow-list | 按类别勾选 + 按实体搜索勾选 / Category toggles plus a searchable entity list |
 | 语言 / Language | 界面随游戏语言切换；聊天中英并排；配置注释双语 / GUI follows the game language; chat shows both; bilingual config comments |
 | 物品栏提示 / Inventory prompt | 左下角非阻塞面板，`Y×3` 回滚 / `N×3` 忽略 / Non-blocking corner panel, `Y×3` to roll back, `N×3` to ignore |
+| 模组概览图 / Mod-list logo | Forge 模组列表里的题头横幅（`logoFile`）；虚空剑有专属 64×64 贴图 / Header banner in the Forge mod list; the Void Sword has its own 64×64 texture |
 
 **联机防护 / Multiplayer**
 
@@ -156,7 +157,7 @@ current implementation:
 | 环境门禁调用点 / Environment gate call sites | 31 |
 | 自检探针 / Self-check probes | 10 |
 | 主要类 / Main classes | 118（不含 17 个 mixin / excluding the 17 mixins） |
-| 单元测试 / Unit tests | 239（30 个测试类 / 30 test classes） |
+| 单元测试 / Unit tests | 243（31 个测试类 / 31 test classes） |
 
 **一个死亡要真正发生，需要上述拦截点同时失效。** 每个点都在代码里独立实现，不共享同一个开关。
 
@@ -305,6 +306,11 @@ items can be removed and dropped normally.
 聊天框输入 `sword` 或 `取剑` 获取。
 
 Obtained with the `sword` / `取剑` chat trigger.
+
+物品贴图为专属的 64×64 星空剑身像素画（`assets/undying/textures/item/void_sword.png`），不再借用原版木剑贴图；物品名随游戏语言显示为「虚空剑 / Void Sword」。
+
+The item uses its own 64×64 starfield-blade pixel texture (`assets/undying/textures/item/void_sword.png`)
+instead of borrowing the vanilla wooden sword's, and its name follows the game language.
 
 | 操作 / Action | 效果 / Effect |
 |---|---|
@@ -874,6 +880,16 @@ broken UI is more disruptive than an un-banned button), while the gate fails clo
 `O` 键打开（默认键位，可在「控制 → 按键绑定 → Undying」里改）。27 个开关按窗口大小自动排开，状态用颜色区分；底部六个入口分别进入「领域白名单」「透视」「快捷控制」「存档救援」「哨兵」和关闭界面。所有改动即时写入 TOML，没有「保存」按钮——需要二次确认的勾选框是最容易被存错的东西。
 
 Opened with `O` (a real key binding, so it appears under Controls → Key Binds → Undying and can be rebound). Twenty-seven switches, laid out to fit whatever window height they are given; the six buttons at the bottom open the domain allow-list editor, the outline page, the quick-controls page, the save-rescue page, the sentinel page, or close the screen. Changes are written to the TOML immediately — there is no Save button, because a checkbox that needs a second confirmation is the thing that gets saved wrongly.
+
+### 外观：模组列表概览图 / Look: the mod-list logo
+
+`mods.toml` 的 `logoFile="logo.png"` 指向 jar 根目录的 1024×219 横幅（弯月、星空剑、UNDYING），Forge 的模组列表会把它内嵌显示在选中条目的题头里。源图由图像生成 API 产出，再用 `工具/生图/make_logo.py` 裁掉几乎不可见的绿色噪点边并做预乘 alpha 的面积平均缩放。
+
+`mods.toml`'s `logoFile="logo.png"` points at a 1024×219 banner at the jar root (crescent, starfield
+sword, UNDYING), which the Forge mod list draws in the selected entry's header. The source art came
+from an image-generation API and was cropped and area-averaged by `工具/生图/make_logo.py`.
+
+> 加载屏横幅（启动、资源重载、进入世界三个屏的横幅 + 文案 + 动画）曾在 2026-12-31 做过一版，随后按要求整体去掉，只保留模组列表里的这张概览图。`AssetWiringTest` 有一条不变式盯着它不要半截回来。
 
 ### 语言 / Language
 

@@ -1,4 +1,6 @@
 {
+  "item.undying.void_sword": "虚空剑",
+  "item.undying.ward_shield": "守护盾",
   "key.categories.undying": "Undying",
   "key.undying.open_config": "打开 Undying 配置",
   "undying.config.title": "Undying · 配置",
